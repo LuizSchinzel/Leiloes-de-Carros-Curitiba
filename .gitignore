@@ -1,0 +1,4 @@
+.perfil-navegador/
+saida/*
+!saida/historico.json
+__pycache__/

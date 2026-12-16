@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leilões de veículos — Curitiba e RMC</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --tx:#1b1f24; --mut:#667085; --bd:#e3e6ea; --ac:#1d4ed8; --novo:#16a34a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1a1f25; --tx:#e7eaee; --mut:#98a2b3; --bd:#2b323a; --ac:#7aa2ff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--tx); }
+  header { padding:16px 20px 8px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .meta { color:var(--mut); font-size:13px; }
+  .filtros { display:flex; flex-wrap:wrap; gap:8px; padding:8px 20px 12px; position:sticky; top:0; background:var(--bg); z-index:2; border-bottom:1px solid var(--bd); }
+  .filtros input, .filtros select { padding:7px 9px; border:1px solid var(--bd); border-radius:8px; background:var(--card); color:var(--tx); font:inherit; }
+  .filtros input[type=search] { flex:1 1 260px; }
+  .filtros input.n { width:110px; }
+  .filtros label { display:flex; align-items:center; gap:6px; color:var(--mut); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 20px 8px; }
+  .chip { border:1px solid var(--bd); background:var(--card); border-radius:999px; padding:4px 10px; cursor:pointer; user-select:none; font-size:13px; }
+  .chip.off { opacity:.45; text-decoration:line-through; }
+  .wrap { padding:0 20px 40px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--bd); border-radius:10px; overflow:hidden; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--bd); text-align:left; vertical-align:top; }
+  th { position:sticky; top:0; background:var(--card); cursor:pointer; white-space:nowrap; font-weight:600; font-size:13px; }
+  th .s { color:var(--mut); font-size:11px; }
+  td.num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  td.foto img { width:84px; height:56px; object-fit:cover; border-radius:6px; background:var(--bd); }
+  .tit { font-weight:600; }
+  .sub { color:var(--mut); font-size:12px; }
+  a { color:var(--ac); text-decoration:none; } a:hover { text-decoration:underline; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; background:var(--bd); margin-right:4px; }
+  .tag.novo { background:var(--novo); color:#fff; }
+  .vazio { padding:40px; text-align:center; color:var(--mut); }
+  .erro { color:#b42318; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Leilões de veículos — pátios em Curitiba e Região Metropolitana</h1>
+  <div class="meta" id="meta"></div>
+</header>
+<div class="filtros">
+  <input type="search" id="q" placeholder="Buscar marca, modelo, comitente, condição… (ex.: onix 2020, hilux diesel)">
+  <select id="cidade"><option value="">Todas as cidades</option></select>
+  <input class="n" id="anoMin" type="number" placeholder="Ano de">
+  <input class="n" id="anoMax" type="number" placeholder="Ano até">
+  <input class="n" id="vMin" type="number" placeholder="R$ mín.">
+  <input class="n" id="vMax" type="number" placeholder="R$ máx.">
+  <label><input type="checkbox" id="semSucata"> Esconder sucata</label>
+  <label><input type="checkbox" id="soNovos"> Só novos</label>
+</div>
+<div class="chips" id="chips"></div>
+<div class="wrap">
+  <div class="meta" id="contagem" style="margin:4px 0 8px"></div>
+  <table>
+    <thead><tr>
+      <th></th>
+      <th data-k="titulo">Veículo <span class="s"></span></th>
+      <th data-k="anoN">Ano <span class="s"></span></th>
+      <th data-k="valor">Valor <span class="s"></span></th>
+      <th data-k="data">Leilão <span class="s"></span></th>
+      <th data-k="leiloeiro">Leiloeiro <span class="s"></span></th>
+      <th data-k="cidade">Pátio <span class="s"></span></th>
+      <th>Links</th>
+    </tr></thead>
+    <tbody id="tb"></tbody>
+  </table>
+  <div class="vazio" id="vazio" hidden>Nenhum lote com esses filtros.</div>
+</div>
+<script>
+const DADOS = /*__DADOS__*/null;
+const L = (DADOS && DADOS.lotes) || [];
+const meta = (DADOS && DADOS.meta) || {};
+const $ = id => document.getElementById(id);
+const norm = s => (s == null ? '' : String(s)).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const brl = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
+function anoN(a) {
+  const m = String(a || '').match(/(\d{2,4})\s*$/);
+  if (!m) return null;
+  let n = +m[1]; if (n < 100) n += n > 50 ? 1900 : 2000;
+  return n > 1950 && n < 2100 ? n : null;
+}
+function dataN(s) {
+  s = String(s || '');
+  let m = s.match(/(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+  if (m) return new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+  const d = new Date(s.replace(' ', 'T'));
+  return isNaN(d) ? null : d;
+}
+L.forEach(l => {
+  l.anoN = anoN(l.ano);
+  const d = dataN(l.data_leilao); l.data = d ? d.getTime() : null;
+  const temHora = d && !/^\d{2}\/\d{2}\/\d{4}$/.test(String(l.data_leilao).trim());
+  l.dataTxt = d ? d.toLocaleString('pt-BR', Object.assign({ day: '2-digit', month: '2-digit', year: '2-digit' }, temHora ? { hour: '2-digit', minute: '2-digit' } : {})) : (l.data_leilao || '');
+  l.cid = (l.cidade || '').replace(/\s*-\s*PR$/i, '').trim().toLocaleLowerCase('pt-BR').split(/\s+/)
+    .map((w, i) => i > 0 && /^(dos|das|do|da|de|e)$/.test(w) ? w : w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1)).join(' ');
+  l.busca = norm([l.titulo, l.ano, l.combustivel, l.cor, l.condicao, l.comitente, l.leiloeiro, l.cidade, l.patio, l.lote].join(' '));
+  l.sucata = /sucata|queimad|incend/i.test(l.condicao || '') ;
+});
+
+// meta
+$('meta').innerHTML = `Atualizado em ${meta.gerado_em || '?'} · ${L.length} lotes` +
+  (meta.erros && Object.keys(meta.erros).length ? ` · <span class="erro">falharam: ${Object.keys(meta.erros).join(', ')}</span>` : '');
+
+// cidades
+[...new Set(L.map(l => l.cid))].sort((a, b) => a.localeCompare(b)).forEach(c => {
+  const o = document.createElement('option'); o.value = c; o.textContent = c; $('cidade').appendChild(o);
+});
+// chips de leiloeiro
+const leiloeiros = [...new Set(L.map(l => l.leiloeiro))].sort();
+const desligados = new Set();
+leiloeiros.forEach(n => {
+  const c = document.createElement('span'); c.className = 'chip';
+  c.textContent = `${n} (${L.filter(l => l.leiloeiro === n).length})`;
+  c.onclick = () => { desligados.has(n) ? desligados.delete(n) : desligados.add(n); c.classList.toggle('off'); render(); };
+  $('chips').appendChild(c);
+});
+
+let ordem = { k: 'data', dir: 1 };
+document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+  const k = th.dataset.k; ordem = { k, dir: ordem.k === k ? -ordem.dir : 1 }; render();
+});
+['q', 'cidade', 'anoMin', 'anoMax', 'vMin', 'vMax', 'semSucata', 'soNovos'].forEach(id => $(id).addEventListener('input', render));
+
+function filtrar() {
+  const termos = norm($('q').value).split(/\s+/).filter(Boolean);
+  const cid = $('cidade').value;
+  const aMin = +$('anoMin').value || 0, aMax = +$('anoMax').value || 9999;
+  const vMin = +$('vMin').value || 0, vMax = +$('vMax').value || Infinity;
+  const semSuc = $('semSucata').checked, soNovos = $('soNovos').checked;
+  return L.filter(l =>
+    !desligados.has(l.leiloeiro) &&
+    (!cid || l.cid === cid) &&
+    termos.every(t => l.busca.includes(t)) &&
+    (!$('anoMin').value && !$('anoMax').value || (l.anoN && l.anoN >= aMin && l.anoN <= aMax)) &&
+    (!$('vMin').value && !$('vMax').value || (l.valor != null && l.valor >= vMin && l.valor <= vMax)) &&
+    (!semSuc || !l.sucata) && (!soNovos || l.novo)
+  );
+}
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function render() {
+  const r = filtrar();
+  const { k, dir } = ordem;
+  r.sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (x == null || x === '') return 1; if (y == null || y === '') return -1;
+    return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
+  });
+  document.querySelectorAll('th[data-k] .s').forEach(s => s.textContent = '');
+  const th = document.querySelector(`th[data-k="${k}"] .s`); if (th) th.textContent = dir > 0 ? '▲' : '▼';
+  $('contagem').textContent = `${r.length} de ${L.length} lotes`;
+  $('vazio').hidden = r.length > 0;
+  const max = 1500;
+  $('tb').innerHTML = r.slice(0, max).map(l => `
+    <tr>
+      <td class="foto">${l.foto ? `<a href="${esc(l.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(l.foto)}" alt=""></a>` : ''}</td>
+      <td><div class="tit">${l.novo ? '<span class="tag novo">NOVO</span>' : ''}${esc(l.titulo)}</div>
+          <div class="sub">${[l.lote !== '' && l.lote != null ? 'Lote ' + esc(l.lote) : '', esc(l.combustivel), esc(l.cor), l.km ? Number(l.km).toLocaleString('pt-BR') + ' km' : ''].filter(Boolean).join(' · ')}</div>
+          <div class="sub">${l.condicao ? esc(l.condicao) : ''}${l.comitente ? ' · ' + esc(l.comitente) : ''}</div></td>
+      <td>${esc(l.ano)}</td>
+      <td class="num">${brl(l.valor)}<div class="sub">${l.valor != null ? esc(l.valor_tipo) : ''}</div>${l.valor_mercado ? `<div class="sub">Ref.: ${brl(l.valor_mercado)}</div>` : ''}</td>
+      <td>${esc(l.dataTxt)}</td>
+      <td>${esc(l.leiloeiro)}</td>
+      <td>${esc(l.cid)}<div class="sub">${esc(l.patio)}</div></td>
+      <td><a href="${esc(l.url)}" target="_blank" rel="noopener">Lote</a>${l.edital_url ? ` · <a href="${esc(l.edital_url)}" target="_blank" rel="noopener">Edital</a>` : ''}</td>
+    </tr>`).join('') + (r.length > max ? `<tr><td colspan="8" class="sub">Mostrando ${max} de ${r.length}. Refine a busca.</td></tr>` : '');
+}
+render();
+</script>
+</body>
+</html>
